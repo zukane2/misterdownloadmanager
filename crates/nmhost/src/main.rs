@@ -336,6 +336,9 @@ struct Reply {
     /// For `rules`: Options → File types.
     #[serde(skip_serializing_if = "Option::is_none")]
     types: Option<String>,
+    /// For `rules`: optional MIME patterns captured alongside the extension list.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mime_types: Option<String>,
     /// For `rules`: whether this browser's downloads are taken at all (integration on, the
     /// browser captured), and the sites and addresses left to the browser; the extension leaves
     /// those alone without asking (the host checks again at each hand-off).
@@ -499,6 +502,7 @@ fn answer(m: Message, rules: &mdm_ipc::capture::CaptureRules) -> Reply {
             ok: true,
             version: Some(env!("CARGO_PKG_VERSION")),
             types: Some(rules.auto_types.clone()),
+            mime_types: Some(rules.mime_types.clone()),
             capture: Some(rules.captures(browser)),
             excluded_sites: Some(rules.excluded_sites.clone()),
             excluded_addresses: Some(rules.excluded_addresses.clone()),
@@ -1160,7 +1164,7 @@ fn verdict(
     }
     let (name, browser) = (file_name_of(m), browser(m));
     let page = m.referrer.as_deref();
-    rules.accepts(&m.url, &name, browser, page)?;
+    rules.accepts_mime(&m.url, &name, m.mime.as_deref(), browser, page)?;
     // A .torrent only its type tells (a name of another listed type), as the app's Add torrent
     // would take it (#1058).
     if !rules.takes_torrents() && mdm_ipc::capture::is_torrent(&m.url, &name, m.mime.as_deref()) {
@@ -1170,7 +1174,7 @@ fn verdict(
         return Err(mdm_ipc::capture::Declined::Small);
     }
     match m.final_url.as_deref().filter(|f| *f != m.url) {
-        Some(f) => rules.accepts(f, &name, browser, page),
+        Some(f) => rules.accepts_mime(f, &name, m.mime.as_deref(), browser, page),
         None => Ok(()),
     }
 }
@@ -2243,7 +2247,8 @@ mod tests {
             &rules,
         );
         assert!(!r.ok && r.error.unwrap().contains("Browser"));
-        // The rules themselves.
+        // The rules themselves, including the optional MIME list sent to the extension.
+        rules.mime_types = "video/* application/pdf".into();
         let r = answer(
             Message {
                 rules: true,
@@ -2251,7 +2256,11 @@ mod tests {
             },
             &rules,
         );
-        assert!(r.ok && r.types.unwrap().contains("ZIP"));
+        assert!(r.ok && r.types.as_deref().unwrap().contains("ZIP"));
+        assert_eq!(r.mime_types.as_deref(), Some("video/* application/pdf"));
+        let json = serde_json::to_value(&r).unwrap();
+        assert_eq!(json["mimeTypes"], "video/* application/pdf");
+        assert!(json.get("mime_types").is_none());
         assert_eq!(file_name_of(&msg("https://x.org/f/b.rar?x=1", "")), "b.rar");
         // Right-click → Download with Mister Download Manager: any link, whatever Options say.
         let mut page = msg("https://example.com/page.html", "");
@@ -3629,6 +3638,19 @@ mod tests {
         let named = raw.replace(r#""nameGuessed":true,"#, "");
         let m: Message = serde_json::from_str(&named).unwrap();
         assert_eq!(to_command(m).name.as_deref(), Some("main.mp4"));
+
+        // A user-configured MIME type may have no extension mapping. The generic/script
+        // filename must still be treated as a guess so Content-Disposition can name the file.
+        let custom_rules = mdm_ipc::capture::CaptureRules {
+            mime_types: "application/x-custom".into(),
+            ..Default::default()
+        };
+        let custom = r#"{"url":"https://cdn.test/get.php?id=1","filename":"get.php","nameGuessed":true,"mime":"application/x-custom","userAgent":"Mozilla/5.0 Chrome/141.0.0.0 Safari/537.36"}"#;
+        let m: Message = serde_json::from_str(custom).unwrap();
+        assert_eq!(verdict(&m, &custom_rules), Ok(()));
+        let c = to_command(m);
+        assert_eq!(c.name, None);
+        assert_eq!(c.mime.as_deref(), Some("application/x-custom"));
     }
 
     /// #800: a page's media from the toolbar button's list goes with its page's title (for a

@@ -976,6 +976,7 @@ async function askRules() {
   if (reply.ok && typeof reply.types === "string") {
     rules = {
       types: reply.types,
+      mimeTypes: typeof reply.mimeTypes === "string" ? reply.mimeTypes : "",
       capture: reply.capture !== false,
       captureOff: typeof reply.captureOff === "string" ? reply.captureOff : "",
       excludedSites: reply.excludedSites || "",
@@ -994,7 +995,7 @@ async function askRules() {
   // No MDM on this computer, another one chosen: the app's default file types (the browser
   // keeps the files it would open).
   if (await remoteTarget()) {
-    rules = { types: DEFAULT_TYPES, capture: true, excludedSites: "", excludedAddresses: [], opened: false, minKb: 0, torrents: true, magnets: true, at: Date.now() };
+    rules = { types: DEFAULT_TYPES, mimeTypes: "", capture: true, excludedSites: "", excludedAddresses: [], opened: false, minKb: 0, torrents: true, magnets: true, at: Date.now() };
     // Kept as the app's are: Safari's page.js holds links by the stored copy.
     await ext.storage.local.set({ rules });
     return rules;
@@ -1018,6 +1019,12 @@ function typePatterns(list) {
     .split(/\s+/)
     .filter(Boolean)
     .map((t) => new RegExp("^" + t.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*") + "$", "i"));
+}
+
+function mimeTypeListed(patterns, mime) {
+  const type = String(mime || "").split(";")[0].trim();
+  if (!type || !type.includes("/") || type.startsWith("/") || type.endsWith("/")) return false;
+  return patterns.split(/\s+/).filter(Boolean).some((pattern) => wildcard(pattern, type));
 }
 
 // A .torrent, as the app tells one (mdm_ipc::capture::is_torrent): its name or an address's
@@ -3287,20 +3294,30 @@ async function candidate(item, url, clicked = false) {
   if (weTransferWorkerOnly(first, url)) return null;
   const r = await currentRules();
   if (!r) return null;
-  const name = (item.filename || "").split(/[\\/]/).pop() || url.split(/[?#]/)[0].split("/").pop() || "";
+  const browserName = (item.filename || "").split(/[\\/]/).pop() || url.split(/[?#]/)[0].split("/").pop() || "";
+  // A server may name a file only by a script or a bare endpoint. Use its known MIME type
+  // to apply File types, but mark the name as guessed so the app can still prefer the
+  // server's Content-Disposition when it fetches the file.
+  const mimeExt = untyped(browserName) ? typeExtension(item.mime) : "";
+  const name = mimeExt ? `${splitExtension(browserName)[0].trim() || "download"}.${mimeExt}` : browserName;
   const left = (why) => ({ left: why, name });
   if (!r.capture) return left(r.captureOff || "browser");
   const by = excludedBy(r, first) || excludedBy(r, url) || (pageListed(r, page) ? "site" : "");
   if (by) return left(by);
   const type = extensionOf(name);
-  if (!type || !typePatterns(r.types).some((p) => p.test(type))) return left("file-type");
+  const extensionAllowed = Boolean(type && typePatterns(r.types).some((p) => p.test(type)));
+  const mimeAllowed = mimeTypeListed(r.mimeTypes || "", item.mime);
+  if (!extensionAllowed && !mimeAllowed) return left("file-type");
+  // When MIME rules are what permit an untyped or script-named response, the browser's name
+  // is only a placeholder. Let the native downloader use Content-Disposition if present.
+  const nameGuessed = Boolean(mimeExt) || (mimeAllowed && untyped(browserName));
   // The app's Torrent settings leave torrents to the browser (its own torrent client, #1058).
   if (r.torrents === false && isTorrent(name, [first, url], item.mime)) return left("torrents");
   // Smaller than Options' minimum (when the browser knows the size already).
   const size = item.totalBytes > 0 ? item.totalBytes : item.fileSize;
   if (r.minKb > 0 && size > 0 && size < r.minKb * 1024) return left("small");
   if (!(await siteAccess(first))) return left("site-access");
-  return { name };
+  return { name, nameGuessed };
 }
 
 // Why it stays with the browser, said (the popup, MDM's log).
@@ -3372,7 +3389,7 @@ async function link(url, referrer, incognito, name) {
     leftAlone(c, item, url);
     return { taken: false };
   }
-  return { taken: await offer(item, url, c.name).catch(() => false) };
+  return { taken: await offer(item, url, c.name, c.nameGuessed).catch(() => false) };
 }
 
 // Does the app take a plain click on a magnet link (#2025)? Only Torrent settings' "Open magnet
@@ -3491,7 +3508,7 @@ async function namedByOther(item, url, path) {
   } catch {
     // Not pausable (no resume support), or finished already.
   }
-  const guessed = c.name === own.split(/[\\/]/).pop() && addressNamed(item, url, c.name);
+  const guessed = c.nameGuessed || (c.name === own.split(/[\\/]/).pop() && addressNamed(item, url, c.name));
   const taken = await offer(named, url, c.name, guessed).catch(() => false);
   if (taken) drop(named);
   else if (paused) ext.downloads.resume(item.id).catch(() => {});
@@ -3521,7 +3538,7 @@ if (SAFARI) {
       candidate(item, url)
         .then(async (c) => {
           const taken =
-            Boolean(c && c.name && !c.left) && (await offer(item, url, c.name, addressNamed(item, url, c.name)));
+            Boolean(c && c.name && !c.left) && (await offer(item, url, c.name, c.nameGuessed || addressNamed(item, url, c.name)));
           if (taken) return drop(item);
           // The browser goes on first; why is said after.
           noName(suggest);
@@ -3560,7 +3577,7 @@ if (SAFARI) {
     } catch {
       // Not pausable (no resume support), or finished already.
     }
-    const taken = await offer(item, url, name).catch(() => false);
+    const taken = await offer(item, url, name, c.nameGuessed).catch(() => false);
     if (taken) drop(item);
     else if (paused) ext.downloads.resume(item.id).catch(() => {});
   });
@@ -3642,7 +3659,11 @@ function openedMimes(r) {
   if (!r || !r.capture || !r.opened) return [];
   if (!FIREFOX && !SAFARI && chromiumMajor() < HEADER_CONDITIONS) return [];
   const patterns = typePatterns(r.types);
-  return [...new Set(Object.entries(OPENED).flatMap(([type, mimes]) => (patterns.some((p) => p.test(type)) ? mimes : [])))];
+  const fromExtensions = Object.entries(OPENED).flatMap(([type, mimes]) =>
+    patterns.some((p) => p.test(type)) ? mimes.map((m) => `${m}*`) : [],
+  );
+  const fromMime = (r.mimeTypes || "").split(/\s+/).filter(Boolean);
+  return [...new Set([...fromExtensions, ...fromMime])];
 }
 
 async function syncOpenedRule() {
@@ -3662,7 +3683,7 @@ async function syncOpenedRule() {
     },
     condition: {
       resourceTypes: PAGE_LOADS,
-      responseHeaders: [{ header: "content-type", values: openedTypes.map((m) => `${m}*`) }],
+      responseHeaders: [{ header: "content-type", values: openedTypes }],
       // An attachment is a download already, with the server's own name, which "set" would drop
       // (#948): left as it is.
       excludedResponseHeaders: [{ header: "content-disposition", values: ["attachment*"] }],
@@ -3842,7 +3863,7 @@ function answerFile(d) {
   const mime = get("content-type").split(";")[0].trim().toLowerCase();
   const cd = get("content-disposition");
   const attachment = /^attachment/i.test(cd);
-  const opened = !attachment && openedTypes.some((m) => mime.startsWith(m));
+  const opened = !attachment && mimeTypeListed(openedTypes.join(" "), mime);
   // No type: the browser guesses from the bytes (a page, mostly); a download it becomes is
   // still seen by onCreated.
   if (!attachment && !opened && (!mime || SHOWN.test(mime))) return null;
@@ -3913,7 +3934,7 @@ async function headersReceived(d) {
     if (!file.opened) leftAlone(c, item, d.url);
     return {};
   }
-  const taken = await offer(item, d.url, c.name).catch(() => false);
+  const taken = await offer(item, d.url, c.name, c.nameGuessed).catch(() => false);
   if (!taken) return {};
   // A frame's or an <embed>'s file leaves its page where it is.
   if (d.type === "main_frame") closeDownloadTab(d.tabId, [first, d.url]).catch(() => {});

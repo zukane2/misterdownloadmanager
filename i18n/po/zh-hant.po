@@ -1756,6 +1756,10 @@ msgstr "同時從磁碟刪除檔案"
 msgid "Also from the local network (Remote's Listen on)"
 msgstr "也來自區域網路 (遠端設定的「監聽」)"
 
+#. text in the Options window
+msgid "Also capture MIME types (space-separated, e.g. video/*):"
+msgstr ""
+
 #. text in listbackup.rs
 #. Import download list: tick to bring the file's settings too; Options' import review then shows each change before it is made
 msgid "Also import the settings (you see each change before it is made)"
