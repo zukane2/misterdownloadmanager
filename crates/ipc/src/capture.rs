@@ -1361,6 +1361,14 @@ mod tests {
             Some("video/mp4; codecs=avc1")
         ));
         assert!(mime_type_listed("APPLICATION/PDF", Some("application/pdf")));
+        assert!(mime_type_listed(
+            "application/*+json",
+            Some("application/vnd.api+json")
+        ));
+        assert!(!mime_type_listed(
+            "application/*+json",
+            Some("application/json")
+        ));
         assert!(!mime_type_listed("video/*", Some("audio/mpeg")));
         assert!(!mime_type_listed("video/*", None));
         assert!(!mime_type_listed("video/*", Some("video/")));
