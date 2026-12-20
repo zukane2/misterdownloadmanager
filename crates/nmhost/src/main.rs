@@ -2258,6 +2258,9 @@ mod tests {
         );
         assert!(r.ok && r.types.as_deref().unwrap().contains("ZIP"));
         assert_eq!(r.mime_types.as_deref(), Some("video/* application/pdf"));
+        let json = serde_json::to_value(&r).unwrap();
+        assert_eq!(json["mimeTypes"], "video/* application/pdf");
+        assert!(json.get("mime_types").is_none());
         assert_eq!(file_name_of(&msg("https://x.org/f/b.rar?x=1", "")), "b.rar");
         // Right-click → Download with Mister Download Manager: any link, whatever Options say.
         let mut page = msg("https://example.com/page.html", "");
