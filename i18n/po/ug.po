@@ -1841,6 +1841,10 @@ msgstr "ھۆججەتنى دىسكىدىنمۇ ئۆچۈرۈۋېتىڭ"
 msgid "Also from the local network (Remote's Listen on)"
 msgstr "يەرلىك تورمۇ (يىراقتىكى «ئاڭلاش»)"
 
+#. text in the Options window
+msgid "Also capture MIME types (space-separated, e.g. video/*):"
+msgstr ""
+
 #. text in listbackup.rs
 #. Import download list: tick to bring the file's settings too; Options' import review then shows each change before it is made
 msgid "Also import the settings (you see each change before it is made)"

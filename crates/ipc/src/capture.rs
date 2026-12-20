@@ -51,6 +51,8 @@ pub struct CaptureRules {
     /// (browser name as Options lists it, capture from it?)
     pub browsers: Vec<(String, bool)>,
     pub auto_types: String,
+    /// Options → File types: optional MIME types to capture as well as listed extensions.
+    pub mime_types: String,
     pub excluded_sites: String,
     pub excluded_addresses: Vec<String>,
     /// Options → General → Download panels: the download button over videos in the browsers.
@@ -104,6 +106,7 @@ impl Default for CaptureRules {
             advanced_integration: true,
             browsers: Vec::new(),
             auto_types: DEFAULT_AUTO_TYPES.into(),
+            mime_types: String::new(),
             excluded_sites: DEFAULT_EXCLUDED_SITES.into(),
             excluded_addresses: Vec::new(),
             video_panel: true,
@@ -264,10 +267,23 @@ impl CaptureRules {
         browser: &str,
         page: Option<&str>,
     ) -> Result<(), Declined> {
+        self.accepts_mime(url, file_name, None, browser, page)
+    }
+
+    /// The same rules, also accepting a response whose MIME type matches Options' optional list.
+    /// A MIME type is the media type only (parameters such as charset are ignored).
+    pub fn accepts_mime(
+        &self,
+        url: &str,
+        file_name: &str,
+        mime: Option<&str>,
+        browser: &str,
+        page: Option<&str>,
+    ) -> Result<(), Declined> {
         if let Some(off) = self.capture_off(browser) {
             return Err(off);
         }
-        if !self.auto_type(file_name) {
+        if !self.auto_type(file_name) && !mime_type_listed(&self.mime_types, mime) {
             return Err(Declined::FileType);
         }
         if !self.takes_torrents() && is_torrent(url, file_name, None) {
@@ -420,6 +436,23 @@ pub fn is_torrent(url: &str, name: &str, mime: Option<&str>) -> bool {
                 .next()
                 .is_some_and(|m| m.trim().eq_ignore_ascii_case("application/x-bittorrent"))
         })
+}
+
+
+/// Does a response MIME type match the optional space-separated MIME patterns (e.g.
+/// `application/pdf video/*`). Parameters are ignored and matching is case-insensitive.
+pub fn mime_type_listed(patterns: &str, mime: Option<&str>) -> bool {
+    let Some(mime) = mime
+        .and_then(|m| m.split(';').next())
+        .map(str::trim)
+        .filter(|m| m.contains('/') && !m.starts_with('/') && !m.ends_with('/'))
+    else {
+        return false;
+    };
+    let mime = mime.to_ascii_lowercase();
+    patterns
+        .split_whitespace()
+        .any(|pattern| wildcard(&pattern.to_ascii_lowercase(), &mime))
 }
 
 /// Does `name`'s extension appear in `types` (Options → File types: `EXE ZIP R0*`)?
@@ -1320,5 +1353,53 @@ mod tests {
         r.advanced_integration = false;
         assert_eq!(r.capture_off(CHROME), Some(Declined::IntegrationOff));
         assert!(!r.captures(CHROME));
+    }
+    #[test]
+    fn optional_mime_patterns_extend_file_type_capture() {
+        assert!(mime_type_listed(
+            "application/pdf video/*",
+            Some("video/mp4; codecs=avc1")
+        ));
+        assert!(mime_type_listed("APPLICATION/PDF", Some("application/pdf")));
+        assert!(!mime_type_listed("video/*", Some("audio/mpeg")));
+        assert!(!mime_type_listed("video/*", None));
+        assert!(!mime_type_listed("video/*", Some("video/")));
+        assert!(!mime_type_listed("video/*", Some("text/html")));
+        let rules = CaptureRules {
+            mime_types: "video/* application/pdf".into(),
+            ..CaptureRules::default()
+        };
+        assert_eq!(
+            rules.accepts_mime(
+                "https://cdn.test/get?id=1",
+                "download",
+                Some("video/mp4"),
+                CHROME,
+                None
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            rules.accepts_mime(
+                "https://cdn.test/get?id=1",
+                "download",
+                Some("application/pdf; charset=binary"),
+                CHROME,
+                None
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            rules.accepts_mime(
+                "https://cdn.test/get?id=1",
+                "download",
+                Some("text/html"),
+                CHROME,
+                None
+            ),
+            Err(Declined::FileType)
+        );
+        // The optional list is empty by default: existing extension-only behavior is unchanged.
+        assert!(CaptureRules::default().mime_types.is_empty());
     }
 }

@@ -399,6 +399,8 @@ pub struct Settings {
     pub browsers: Vec<(String, bool)>,
     /// File types: extensions taken over automatically (space separated).
     pub auto_types: String,
+    /// File types: optional MIME patterns captured in addition to listed extensions.
+    pub mime_types: String,
     /// File types: sites (space separated) and addresses never taken over.
     pub excluded_sites: String,
     pub excluded_addresses: Vec<String>,
@@ -955,6 +957,7 @@ impl Default for Settings {
             advanced_integration: true,
             browsers: BROWSERS.iter().map(|b| (b.to_string(), true)).collect(),
             auto_types: DEFAULT_AUTO_TYPES.into(),
+            mime_types: String::new(),
             excluded_sites: DEFAULT_EXCLUDED_SITES.into(),
             excluded_addresses: Vec::new(),
             video_panel: true,
@@ -2666,7 +2669,15 @@ mod tests {
         assert_eq!((d.torrent_associations, r.torrent_handler), (None, None));
         assert!(r.takes_torrents());
         assert_eq!(r.auto_types, d.auto_types);
+        assert_eq!(r.mime_types, d.mime_types);
         assert_eq!(r.capture_min_kb, d.capture_min_kb);
+
+        let configured = Settings {
+            mime_types: "application/pdf video/*".into(),
+            ..Settings::default()
+        };
+        let r = read(&configured);
+        assert_eq!(r.mime_types, "application/pdf video/*");
         for on in [false, true] {
             let s = Settings {
                 torrent_associations: Some(on),

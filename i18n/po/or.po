@@ -1841,6 +1841,10 @@ msgstr "ଡିସ୍କରୁ ଫାଇଲ୍ ମଧ୍ୟ ଡିଲିଟ୍ �
 msgid "Also from the local network (Remote's Listen on)"
 msgstr "ସ୍ଥାନୀୟ ନେଟୱର୍କରୁ ମଧ୍ୟ (ରିମୋଟ୍‌ର ଲିସନ୍ ଅନ୍)"
 
+#. text in the Options window
+msgid "Also capture MIME types (space-separated, e.g. video/*):"
+msgstr ""
+
 #. text in listbackup.rs
 #. Import download list: tick to bring the file's settings too; Options' import review then shows each change before it is made
 msgid "Also import the settings (you see each change before it is made)"

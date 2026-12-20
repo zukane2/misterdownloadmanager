@@ -2074,7 +2074,7 @@ impl OptionsDialog {
         );
         multiline(
             ui,
-            r(o, 22.0, 110.0, 380.0, 59.0),
+            r(o, 22.0, 110.0, 380.0, 45.0),
             &mut self.s.auto_types,
             "auto-types",
             true,
@@ -2083,7 +2083,7 @@ impl OptionsDialog {
         let default_at = winui::buttons_to_right(&p, 389.0, 0.0, &[("Default", 73.0)], 200.0)[0];
         if winui::button_light(
             ui,
-            r(o, default_at.0, 175.0, default_at.1, 21.0),
+            r(o, default_at.0, 161.0, default_at.1, 21.0),
             // i18n: button: put back the default list
             "Default",
             ButtonKind::Normal,
@@ -2096,13 +2096,27 @@ impl OptionsDialog {
         text(
             &p,
             o.x + 21.0,
-            o.y + 222.0,
+            o.y + 193.0,
+            crate::i18n::t("Also capture MIME types (space-separated, e.g. video/*):"),
+            LIGHT_TEXT(),
+        );
+        multiline(
+            ui,
+            r(o, 22.0, 200.0, 380.0, 34.0),
+            &mut self.s.mime_types,
+            "mime-types",
+            true,
+        );
+        text(
+            &p,
+            o.x + 21.0,
+            o.y + 241.0,
             crate::i18n::t("Don't start downloading automatically from the following sites:"),
             LIGHT_TEXT(),
         );
         multiline(
             ui,
-            r(o, 22.0, 229.0, 380.0, 49.0),
+            r(o, 22.0, 248.0, 380.0, 39.0),
             &mut self.s.excluded_sites,
             "excluded-sites",
             true,
@@ -2110,7 +2124,7 @@ impl OptionsDialog {
         let spaces = text(
             &p,
             o.x + 21.0,
-            o.y + 297.0,
+            o.y + 315.0,
             crate::i18n::t("(separate names by spaces)"),
             LIGHT_TEXT(),
         );
@@ -2124,7 +2138,7 @@ impl OptionsDialog {
         )[0];
         if winui::button_light(
             ui,
-            r(o, default_at.0, 284.0, default_at.1, 21.0),
+            r(o, default_at.0, 291.0, default_at.1, 21.0),
             // i18n: button: put back the default list
             "Default",
             ButtonKind::Normal,
@@ -2137,7 +2151,7 @@ impl OptionsDialog {
         text(
             &p,
             o.x + 21.0,
-            o.y + 327.0,
+            o.y + 335.0,
             crate::i18n::t("Don't start downloading automatically from the following addresses:"),
             LIGHT_TEXT(),
         );
@@ -2146,7 +2160,7 @@ impl OptionsDialog {
                 [0];
         if winui::button_light(
             ui,
-            r(o, list_x, 334.0, list_w, 21.0),
+            r(o, list_x, 342.0, list_w, 21.0),
             "Edit list ...",
             ButtonKind::Normal,
             false,
@@ -2161,18 +2175,18 @@ impl OptionsDialog {
         let (rect, cut) = winui::label_into(
             &p,
             o.x + 21.0,
-            o.y + 383.0,
+            o.y + 386.0,
             label,
             LIGHT_TEXT(),
             o.x + 316.0,
             o.x + 21.0,
         );
         if cut {
-            winui::full_on_hover(ui, rect, ("types-min", 383), label);
+            winui::full_on_hover(ui, rect, ("types-min", 386), label);
         }
         winui::number_field(
             ui,
-            r(o, 316.0, 370.0, 73.0, 21.0),
+            r(o, 316.0, 373.0, 73.0, 21.0),
             &mut self.min_kb,
             0,
             10_000_000,

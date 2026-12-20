@@ -2181,6 +2181,10 @@ msgstr "Hefyd, dileu'r ffeil o'r ddisg"
 msgid "Also from the local network (Remote's Listen on)"
 msgstr "Hefyd o'r rhwydwaith lleol (Gwrando ar yn Anghysbell)"
 
+#. text in the Options window
+msgid "Also capture MIME types (space-separated, e.g. video/*):"
+msgstr ""
+
 #. text in listbackup.rs
 #. Import download list: tick to bring the file's settings too; Options' import review then shows each change before it is made
 msgid "Also import the settings (you see each change before it is made)"

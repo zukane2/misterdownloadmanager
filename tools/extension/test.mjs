@@ -480,6 +480,107 @@ const ok = (what) => {
   ok("a type not listed stays with the browser, and MDM's log hears why");
 }
 
+// A MIME type can identify a supported file when the address and browser name are generic.
+// The inferred name is used for File types, but marked guessed so MDM still reads the server's
+// Content-Disposition when it fetches the file.
+{
+  const { api, calls, listeners } = fakeApi({ firefox: false });
+  load(api, false);
+  listeners.determining(
+    { id: 68, url: "https://x.test/download", filename: "C:\\dl\\download", mime: "application/zip" },
+    () => {},
+  );
+  await settle();
+  const [m] = natives(calls);
+  assert.equal(m.filename, "download.zip");
+  assert.equal(m.nameGuessed, true);
+  ok("Chromium: a known MIME type supplies the capture extension while preserving server naming");
+}
+{
+  const { api, calls, listeners } = fakeApi({ firefox: true });
+  load(api, true);
+  listeners.created({ id: 69, url: "https://x.test/download", filename: "C:\\dl\\download", mime: "application/zip" });
+  await settle();
+  const [m] = natives(calls);
+  assert.equal(m.filename, "download.zip");
+  assert.equal(m.nameGuessed, true);
+  ok("Firefox: a known MIME type supplies the capture extension while preserving server naming");
+}
+
+// A real filename extension remains authoritative; MIME must not rename it.
+{
+  const { api, calls, listeners } = fakeApi({ firefox: false });
+  load(api, false);
+  listeners.determining(
+    { id: 70, url: "https://x.test/download", filename: "C:\\dl\\report.pdf", mime: "video/mp4" },
+    () => {},
+  );
+  await settle();
+  const [m] = natives(calls);
+  assert.equal(m.filename, "report.pdf");
+  assert.notEqual(m.nameGuessed, true);
+  ok("Chromium: MIME does not override an existing filename extension");
+}
+// A script endpoint is also untyped: use the response MIME, not the .php suffix.
+{
+  const { api, calls, listeners } = fakeApi({ firefox: true });
+  load(api, true);
+  listeners.created(
+    { id: 71, url: "https://x.test/get.php?id=71", filename: "C:\\dl\\get.php", mime: "application/zip" },
+  );
+  await settle();
+  const [m] = natives(calls);
+  assert.equal(m.filename, "get.zip");
+  assert.equal(m.nameGuessed, true);
+  ok("Firefox: MIME replaces a script extension with the actual file type");
+}
+
+// MIME allow-list rules are additive to extension rules and accept generic filenames.
+{
+  const { api, calls, listeners } = fakeApi({ firefox: false, rules: { mimeTypes: "application/x-custom video/*" } });
+  load(api, false);
+  listeners.determining(
+    { id: 72, url: "https://x.test/opaque", filename: "C:\\dl\\opaque", mime: "APPLICATION/X-CUSTOM; version=1" },
+    () => {},
+  );
+  await settle();
+  const [m] = natives(calls);
+  assert.equal(m.filename, "opaque");
+  assert.equal(m.mime, "APPLICATION/X-CUSTOM; version=1");
+  assert.equal(m.nameGuessed, true, "the generic browser filename is not authoritative");
+  ok("Chromium: exact MIME allow-list captures an otherwise untyped file");
+}
+{
+  const { api, calls, listeners } = fakeApi({ firefox: true, rules: { mimeTypes: "video/*" } });
+  load(api, true);
+  listeners.created({ id: 73, url: "https://x.test/opaque", filename: "C:\\dl\\opaque", mime: "video/x-custom" });
+  await settle();
+  assert.equal(natives(calls).length, 1);
+  ok("Firefox: MIME wildcard captures a generic video response");
+}
+{
+  const { api, calls, listeners } = fakeApi({ firefox: true, rules: { mimeTypes: "application/x-custom" } });
+  load(api, true);
+  listeners.created({ id: 75, url: "https://x.test/get.php?id=75", filename: "C:\\dl\\get.php", mime: "application/x-custom" });
+  await settle();
+  const [m] = natives(calls);
+  assert.equal(m.filename, "get.php");
+  assert.equal(m.nameGuessed, true, "the script-like browser filename is not authoritative");
+  ok("Firefox: custom MIME capture lets the server supply the real filename");
+}
+{
+  const { api, calls, listeners } = fakeApi({ firefox: false, rules: { mimeTypes: "video/*" } });
+  load(api, false);
+  listeners.determining(
+    { id: 74, url: "https://x.test/page", filename: "C:\\dl\\page", mime: "text/html" },
+    () => {},
+  );
+  await settle();
+  assert.equal(natives(calls).length, 0);
+  assert.equal(notices(calls)[0].why, "file-type");
+  ok("MIME patterns do not capture unrelated response types");
+}
+
 // Chrome: incognito downloads use the incognito store; the address asked for goes as the
 // download's (an expired signed link is renewed from it), the redirect's end beside it.
 {
@@ -941,13 +1042,13 @@ ok("a pre-release add-on nudges only an app older than the latest release");
 // Files the browser would open (a PDF): a session rule makes them downloads, for the listed types
 // only; none when the app says not to.
 {
-  const { api, calls } = fakeApi({ firefox: false, types: "PDF MP3 ZIP" });
+  const { api, calls } = fakeApi({ firefox: false, types: "PDF MP3 ZIP", rules: { mimeTypes: "video/*" } });
   load(api, false);
   await settle();
   const rule = calls.filter((c) => c[0] === "dnr").pop()[1];
   const values = rule.addRules[0].condition.responseHeaders[0].values;
   assert.ok(values.includes("application/pdf*") && values.includes("audio/mpeg*"));
-  assert.ok(!values.some((v) => v.startsWith("video/mp4")), "MP4 not listed");
+  assert.ok(values.includes("video/*"), "the optional MIME wildcard is also captured when the browser would open it");
   // #1087: one a page shows in a frame, an <embed> or an <object> too, never one its script
   // fetches (the page's own viewer reads it).
   assert.deepEqual(rule.addRules[0].condition.resourceTypes, ["main_frame", "sub_frame", "object"]);

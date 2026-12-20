@@ -21,6 +21,10 @@ To make MDM take a type it leaves to the browser:
 
 To make MDM take every file that has an extension, put a single `*` in the box. To leave a type to the browser, delete it from the list.
 
+### Capture by MIME type too
+
+**Also capture MIME types** is an optional, space-separated list of response MIME types. It adds to the extension list; it does not replace it. Write an exact type such as `application/pdf`, or use `*` as a wildcard, such as `video/*` or `application/*+json`. Matching ignores case and parameters after a semicolon (for example, `video/mp4; codecs=...`). Leave the box empty to keep the usual extension-only behavior. These rules also apply to files the browser would open itself when **Also take files the browser would open** is enabled in **Options → General → Keys...**.
+
 ![Options, File types: the list of file types MDM takes from the browser, and its Default button](images/help/types-list.webp)
 *Add a type at the end of the list, separated by a space; Default puts the original back.*
 
